@@ -26,7 +26,7 @@ spec:
         - name: localstack
           image: localstack/localstack:3.8.0
           env:
-            - {name: SERVICES, value: secretsmanager}
+            - {name: SERVICES, value: 'secretsmanager,s3'}
             - {name: PERSISTENCE, value: '1'}
             - {name: AWS_DEFAULT_REGION, value: ap-southeast-1}
             - {name: DEBUG, value: '0'}

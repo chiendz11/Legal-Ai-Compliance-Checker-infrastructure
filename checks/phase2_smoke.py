@@ -107,6 +107,9 @@ try:
                 raise RuntimeError(f"{method} {url}: HTTP {response.status_code}")
             return response
 
+        assert req("GET", "/health").status_code == 200
+        assert req("GET", "/ready").status_code == 200
+
         contract = req(
             "POST",
             "/api/v1/contracts",
@@ -151,10 +154,27 @@ try:
         report_id = report["bao_cao_id"]
         exported = req("GET", f"/api/v1/reports/{report_id}/export?format=json")
         assert len(exported.content) > 100
+        exported_cached = req("GET", f"/api/v1/reports/{report_id}/export?format=json")
+        assert exported_cached.headers.get("X-Export-Cache") == "HIT"
+        review_req = req(
+            "POST",
+            f"/api/v1/cases/{ca_id}/review-requests",
+            json={
+                "run_id": summary["run_id"],
+                "client_note": "LOCAL PHASE 2 SMOKE REVIEW",
+                "consent_shared": True,
+            },
+        ).json()
+        queue_res = req("GET", "/api/v1/review-requests")
+        notif_res = req("GET", "/api/v1/notifications")
         summary.update(
             report_id=report_id,
             report_status=report["report_status"],
             report_export_http=exported.status_code,
+            export_cache_hit=exported_cached.headers.get("X-Export-Cache") == "HIT",
+            review_request_id=review_req["request_id"],
+            review_queue_http=queue_res.status_code,
+            notifications_http=notif_res.status_code,
             module_source=results.get(
                 "module_source", accepted.get("module_source", "MODULES")
             ),
