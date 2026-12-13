@@ -75,8 +75,17 @@ def helm(release):
 def seed_secrets():
     """Read existing keys in memory; preserve DB password, don't print secret payloads."""
     credentials = load(PRIVATE / "credentials.json")
+    if "auth_secret" not in credentials:
+        credentials["auth_secret"] = secrets.token_urlsafe(48)
+        save(PRIVATE / "credentials.json", credentials)
     values = {}
-    for name in ("legal-database", "legal-redis", "legal-llm-secret"):
+    for name in (
+        "legal-database",
+        "legal-redis",
+        "legal-llm-secret",
+        "legal-auth-secret",
+        "legal-s3-local-secret",
+    ):
         result = kube(
             "get", "secret", name, "--ignore-not-found", "-o", "json", capture=True
         )
@@ -99,6 +108,9 @@ def seed_secrets():
     redis["REDIS_URL"] = (
         "redis://:" + quote(redis["password"], safe="") + "@redis:6379/0"
     )
+    values["legal-auth-secret"].setdefault("AUTH_SECRET", credentials["auth_secret"])
+    values["legal-s3-local-secret"].setdefault("AWS_ACCESS_KEY_ID", "test")
+    values["legal-s3-local-secret"].setdefault("AWS_SECRET_ACCESS_KEY", "test")
     # Merge targets must exist before ESO reconciliation, even for an empty LLM set.
     for name, payload in values.items():
         if name == "legal-llm-secret" and not payload:
@@ -115,15 +127,24 @@ def seed_secrets():
             ]
         )
     script = """import boto3,json,sys
-client=boto3.client('secretsmanager',endpoint_url='http://127.0.0.1:4566',
- region_name='ap-southeast-1',aws_access_key_id='test',aws_secret_access_key='test')
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+kwargs=dict(endpoint_url='http://127.0.0.1:4566',region_name='ap-southeast-1',
+ aws_access_key_id='test',aws_secret_access_key='test')
+sm=boto3.client('secretsmanager',**kwargs)
 for name,value in json.loads(sys.stdin.read()).items():
  key='legal-checker/local/'+name
- try: client.describe_secret(SecretId=key)
- except client.exceptions.ResourceNotFoundException:
-  client.create_secret(Name=key,SecretString=json.dumps(value))
- else: client.put_secret_value(SecretId=key,SecretString=json.dumps(value))
-print('Local Secrets Manager values synchronized; payloads omitted')
+ try: sm.describe_secret(SecretId=key)
+ except sm.exceptions.ResourceNotFoundException:
+  sm.create_secret(Name=key,SecretString=json.dumps(value))
+ else: sm.put_secret_value(SecretId=key,SecretString=json.dumps(value))
+s3=boto3.client('s3',config=Config(s3={'addressing_style':'path'}),**kwargs)
+bucket='legal-checker-local-documents'
+try: s3.head_bucket(Bucket=bucket)
+except ClientError:
+ s3.create_bucket(Bucket=bucket,CreateBucketConfiguration={'LocationConstraint':'ap-southeast-1'})
+print('Local Secrets Manager and S3 bucket synchronized; payloads omitted')
 """
     kube(
         "exec",
@@ -139,6 +160,8 @@ print('Local Secrets Manager values synchronized; payloads omitted')
                 "database": values["legal-database"],
                 "redis": redis,
                 "llm": values["legal-llm-secret"],
+                "auth": values["legal-auth-secret"],
+                "s3": values["legal-s3-local-secret"],
             }
         ),
     )
