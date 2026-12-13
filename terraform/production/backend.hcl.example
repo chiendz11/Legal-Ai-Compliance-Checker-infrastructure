@@ -1,0 +1,10 @@
+# Example partial backend configuration for production Terraform state.
+# Provision prerequisites first with `terraform/bootstrap`, copy this file
+# to `backend.hcl` (never commit account-specific values if private), then run:
+#   terraform init -backend-config=backend.hcl
+
+bucket         = "legal-checker-tfstate-<YOUR_AWS_ACCOUNT_ID>"
+key            = "production/terraform.tfstate"
+region         = "ap-southeast-1"
+dynamodb_table = "legal-checker-tfstate-lock"
+encrypt        = true
