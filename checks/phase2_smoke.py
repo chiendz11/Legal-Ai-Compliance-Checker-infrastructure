@@ -87,13 +87,36 @@ try:
             raise TimeoutError("Old worker did not drain; no smoke job was enqueued")
     pdf = FPDF()
     pdf.add_page()
-    pdf.set_font("Helvetica", size=12)
-    for line in [
-        "LOCAL PHASE 2 - SYNTHETIC INFRASTRUCTURE SMOKE",
-        "This is a test document. No actual legal transaction.",
-        "Seller: TEST SELLER. Buyer: TEST BUYER.",
-        "No signing date is asserted. No legal compliance is asserted.",
-    ]:
+    font_path = next(
+        (
+            candidate
+            for candidate in (
+                "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            )
+            if Path(candidate).is_file()
+        ),
+        None,
+    )
+    if font_path:
+        pdf.add_font("DejaVu", "", font_path)
+        pdf.set_font("DejaVu", size=12)
+        lines = [
+            "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ",
+            "LOCAL PHASE 2 - SYNTHETIC INFRASTRUCTURE SMOKE (NO LEGAL TRANSACTION)",
+            "Bên bán: CÔNG TY THỬ NGHIỆM. Bên mua: KHÁCH HÀNG THỬ NGHIỆM.",
+            "Điều 1. Giá bán và phương thức thanh toán theo tiến độ dự án.",
+            "Điều 2. Bảo hành nhà chung cư tối thiểu 60 tháng theo quy định.",
+        ]
+    else:
+        pdf.set_font("Helvetica", size=12)
+        lines = [
+            "LOCAL PHASE 2 - SYNTHETIC INFRASTRUCTURE SMOKE",
+            "This is a test document. No actual legal transaction.",
+            "Seller: TEST SELLER. Buyer: TEST BUYER.",
+            "No signing date is asserted. No legal compliance is asserted.",
+        ]
+    for line in lines:
         pdf.multi_cell(0, 10, line, new_x="LMARGIN", new_y="NEXT")
     content = bytes(pdf.output())
     headers = {"Host": "app.legal-checker.localhost"}
@@ -145,7 +168,7 @@ try:
             status=status["status"],
             idempotency=True,
         )
-        assert status["status"] == "COMPLETED", "Offline workflow did not complete"
+        assert status["status"] == "COMPLETED", f"Offline workflow failed: {status}"
         results = req("GET", accepted["results_url"]).json()
         reports = req("GET", endpoint + "/" + summary["run_id"] + "/reports").json()
         assert reports["total"] >= 1
